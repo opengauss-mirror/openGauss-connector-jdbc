@@ -576,6 +576,24 @@ public enum PGProperty {
         false, "true", "false"),
 
     /**
+     * Enable oGRAC/Oracle-like SCAN redirect before database handshake.
+     * When true, driver sends GET ogdb to each host; if response is
+     * REDIRECT ip port, connects to that Node VIP instead.
+     */
+    ENABLE_SCAN_REDIRECT("enableScanRedirect", "false",
+        "Enable SCAN listener redirect (GET/REDIRECT) before DB protocol handshake. "
+        + "Default false: keep original connect path (no GET probe). "
+        + "Set true for SCAN name -> SCAN VIP -> REDIRECT Node VIP. "
+        + "When enabled, probe always uses service name ogdb.",
+        false, "true", "false"),
+
+    /**
+     * Timeout in milliseconds for SCAN redirect probe.
+     */
+    SCAN_REDIRECT_TIMEOUT_MS("scanRedirectTimeoutMs", "2000",
+        "Timeout in milliseconds for SCAN redirect TCP probe."),
+
+    /**
      * Write data source address.
      */
     WRITE_DATA_SOURCE_ADDRESS("writeDataSourceAddress", "", "Specify the host and port for write database", false),

@@ -26,6 +26,7 @@ import org.postgresql.clusterhealthy.ClusterNodeCache;
 import org.postgresql.core.ConnectionFactory;
 import org.postgresql.core.PGStream;
 import org.postgresql.core.QueryExecutor;
+import org.postgresql.core.ScanRedirectResolver;
 import org.postgresql.core.ServerVersion;
 import org.postgresql.core.SetupQueryRunner;
 import org.postgresql.core.SocketFactoryFactory;
@@ -204,6 +205,8 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
   public void openORConnectionImpl(HostSpec[] hostSpecs, ORBaseConnection connection,
                                    Properties info) throws SQLException {
     this.connection = connection;
+    /* oGRAC SCAN: GET/REDIRECT before OR protocol handshake (same as PG path). */
+    hostSpecs = ScanRedirectResolver.resolve(hostSpecs, info);
     Iterator<ClusterSpec> cluster = GlobalClusterStatusTracker.getClusterFromHostSpecs(hostSpecs, info);
     while (cluster.hasNext()) {
       HostSpec[] currentSpecs = cluster.next().getHostSpecs();
@@ -297,6 +300,9 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
     if (info.getProperty("use_boolean") != null) {
       setUseBooleang(info.getProperty("use_boolean").toUpperCase(Locale.ENGLISH));
     }
+
+    /* oGRAC SCAN: resolve SCAN name/VIP via GET/REDIRECT before DB handshake */
+    hostSpecs = ScanRedirectResolver.resolve(hostSpecs, info);
 
     SslMode sslMode = SslMode.of(info);
 

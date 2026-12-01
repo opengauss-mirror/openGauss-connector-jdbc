@@ -849,6 +849,38 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
   }
 
   /**
+   * @param enableScanRedirect enable SCAN listener redirect before DB handshake
+   * @see PGProperty#ENABLE_SCAN_REDIRECT
+   */
+  public void setEnableScanRedirect(boolean enableScanRedirect) {
+    PGProperty.ENABLE_SCAN_REDIRECT.set(properties, enableScanRedirect);
+  }
+
+  /**
+   * @return whether SCAN listener redirect is enabled
+   * @see PGProperty#ENABLE_SCAN_REDIRECT
+   */
+  public boolean getEnableScanRedirect() {
+    return PGProperty.ENABLE_SCAN_REDIRECT.getBoolean(properties);
+  }
+
+  /**
+   * @param scanRedirectTimeoutMs timeout in milliseconds for SCAN redirect probe
+   * @see PGProperty#SCAN_REDIRECT_TIMEOUT_MS
+   */
+  public void setScanRedirectTimeoutMs(int scanRedirectTimeoutMs) {
+    PGProperty.SCAN_REDIRECT_TIMEOUT_MS.set(properties, scanRedirectTimeoutMs);
+  }
+
+  /**
+   * @return timeout in milliseconds for SCAN redirect probe
+   * @see PGProperty#SCAN_REDIRECT_TIMEOUT_MS
+   */
+  public int getScanRedirectTimeoutMs() {
+    return PGProperty.SCAN_REDIRECT_TIMEOUT_MS.getIntNoCheck(properties);
+  }
+
+  /**
    * @param hostRecheckSeconds host recheck seconds
    * @see PGProperty#HOST_RECHECK_SECONDS
    */
