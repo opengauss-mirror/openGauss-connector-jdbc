@@ -55,6 +55,7 @@ public class ORStream implements Closeable, Flushable {
     private static final int BUFFER_SIZE = 8192;
     private static final int MAX_PARAMS_NUM = 65535;
     private static final int SSL_BUFFER_SIZE = 65536;
+    private static final int PACKAGE_HEAD_SIZE = 16;
 
     private final byte[] bf2;
     private final byte[] bf4;
@@ -73,6 +74,7 @@ public class ORStream implements Closeable, Flushable {
     private int requestFlag;
     private int capacity;
     private boolean isBigEndian;
+    private long readByteCount;
     private VisibleBufferedInputStream visibleStream;
     private OutputStream outputStream;
     private InputStream inputStream;
@@ -118,6 +120,15 @@ public class ORStream implements Closeable, Flushable {
      */
     public void setBigEndian(boolean isBigEndian) {
         this.isBigEndian = isBigEndian;
+    }
+
+    /**
+     * whether integers on this stream are big-endian
+     *
+     * @return true if big-endian
+     */
+    public boolean isBigEndian() {
+        return isBigEndian;
     }
 
     /**
@@ -557,6 +568,7 @@ public class ORStream implements Closeable, Flushable {
             }
             s += w;
         }
+        readByteCount += size;
     }
 
     /**
@@ -591,6 +603,7 @@ public class ORStream implements Closeable, Flushable {
         if (c < 0) {
             throw new EOFException("EOF Exception");
         }
+        readByteCount++;
         return c;
     }
 
@@ -607,6 +620,7 @@ public class ORStream implements Closeable, Flushable {
         if (visibleStream.read(bf2) != 2) {
             throw new EOFException("EOF Exception");
         }
+        readByteCount += 2;
         if (isBigEndian) {
             return ((bf2[0] & 0xFF) << 8) | (bf2[1] & 0xFF);
         }
@@ -626,6 +640,7 @@ public class ORStream implements Closeable, Flushable {
         if (visibleStream.read(bf4) != 4) {
             throw new EOFException("EOF Exception");
         }
+        readByteCount += 4;
         if (isBigEndian) {
             return (bf4[0] & 0xFF) << 24 | (bf4[1] & 0xFF) << 16 | (bf4[2] & 0xFF) << 8
                     | bf4[3] & 0xFF;
@@ -913,5 +928,54 @@ public class ORStream implements Closeable, Flushable {
      */
     public int getRemainingBufLen() {
         return visibleStream.getEndIndex() - visibleStream.getIndex();
+    }
+
+    /**
+     * total number of bytes read from this stream since it was created
+     *
+     * @return bytes read count
+     */
+    public long getReadByteCount() {
+        return readByteCount;
+    }
+
+    /**
+     * bytes already buffered or readable on the socket without blocking
+     *
+     * @return available byte count
+     * @throws IOException if an I/O error occurs
+     */
+    public int available() throws IOException {
+        if (visibleStream == null) {
+            return 0;
+        }
+        return visibleStream.available();
+    }
+
+    /**
+     * Reads the next package header (16 bytes) into packageHead without advancing the read position.
+     * <p>
+     * The caller must first confirm via {@link #available()} that at least 16 bytes are readable,
+     * otherwise this method blocks while reading.
+     * The parsed header has not been consumed yet, so it can be used to determine the total package
+     * size and whether it is a CMS notification, then the actual read methods consume the package
+     * once the package body is confirmed complete.
+     *
+     * @throws IOException if an I/O error occurs
+     */
+    public void peekPackageHead() throws IOException {
+        if (!visibleStream.ensureBytes(PACKAGE_HEAD_SIZE)) {
+            throw new EOFException("EOF Exception");
+        }
+        byte[] buf = visibleStream.getBuffer();
+        int idx = visibleStream.getIndex();
+        packageHead.setSize(bytesToInt(buf, idx));
+        packageHead.setExecCmd(buf[idx + 4]);
+        packageHead.setExecResult(buf[idx + 5]);
+        packageHead.setFlags((short) bytesToShort(buf, idx + 6));
+        packageHead.setVersion(buf[idx + 8]);
+        packageHead.setVersion1(buf[idx + 9]);
+        packageHead.setVersion2(buf[idx + 10]);
+        packageHead.setRequestCount(bytesToInt(buf, idx + 12));
     }
 }

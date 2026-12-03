@@ -93,4 +93,10 @@ public class ORRequestCommand {
      * AuthInit
      */
     public static final int AUTH_INIT = 21;
+
+    /**
+     * unsolicited CMS cluster-status notify pushed by the server.
+     * Must stay equal to oGRAC CS_CMD_CMS_NOTIFY (outside the request-command range).
+     */
+    public static final int CMS_NOTIFY = 64;
 }
