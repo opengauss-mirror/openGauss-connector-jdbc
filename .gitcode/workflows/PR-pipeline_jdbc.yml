@@ -1,4 +1,4 @@
-name: openGauss_jdbc_PR
+name: PR-pipeline_jdbc
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
           run_url: https://gitcode.com/opengauss/openGauss-connector-jdbc/actions/runs/${{ atomgit.workflow_run_id }}
 
   jdbc_test:
-    name: openGauss_jdbc_testCase
+    name: UT_compile
     needs: prepare
     runs-on: [self-hosted, jdbc_arm]
     timeout-minutes: 120
