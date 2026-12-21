@@ -345,6 +345,7 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
     }
 
     /* oGRAC SCAN: resolve SCAN name/VIP via GET/REDIRECT before DB handshake */
+
     hostSpecs = ScanRedirectResolver.resolve(hostSpecs, info);
 
     SslMode sslMode = SslMode.of(info);
