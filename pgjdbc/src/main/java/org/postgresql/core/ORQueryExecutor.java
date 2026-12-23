@@ -118,4 +118,10 @@ public interface ORQueryExecutor {
      * @throws SQLException if a database access error occurs
      */
     void handleLobRead(ORCachedQuery cachedQuery) throws IOException, SQLException;
+
+    /**
+     * drain unsolicited CMS notify packets while the connection is idle.
+     * Must not block if another thread holds the stream lock.
+     */
+    void drainCmsNotifications();
 }

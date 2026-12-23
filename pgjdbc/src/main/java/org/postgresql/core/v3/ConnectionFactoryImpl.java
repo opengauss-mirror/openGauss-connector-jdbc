@@ -38,6 +38,7 @@ import org.postgresql.core.ORQueryExecutor;
 import org.postgresql.hostchooser.*;
 import org.postgresql.jdbc.ORConnectionHandler;
 import org.postgresql.jdbc.SslMode;
+import org.postgresql.cms.ORCmsStatusTracker;
 import org.postgresql.QueryCNListUtils;
 import org.postgresql.quickautobalance.ConnectionManager;
 import org.postgresql.util.*;
@@ -201,34 +202,75 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
     return newStream;
   }
 
-  @Override
-  public void openORConnectionImpl(HostSpec[] hostSpecs, ORBaseConnection connection,
-                                   Properties info) throws SQLException {
-    this.connection = connection;
-    /* oGRAC SCAN: GET/REDIRECT before OR protocol handshake (same as PG path). */
-    hostSpecs = ScanRedirectResolver.resolve(hostSpecs, info);
-    Iterator<ClusterSpec> cluster = GlobalClusterStatusTracker.getClusterFromHostSpecs(hostSpecs, info);
-    while (cluster.hasNext()) {
-      HostSpec[] currentSpecs = cluster.next().getHostSpecs();
-      HostChooser hostChooser =
-              HostChooserFactory.createHostChooser(currentSpecs, HostRequirement.any, info);
-      Iterator<CandidateHost> hostIter = hostChooser.iterator();
-      StringBuilder failureDetail = new StringBuilder();
-      while (hostIter.hasNext()) {
-        CandidateHost candidateHost = hostIter.next();
-        boolean isSuccessed = createConnection(candidateHost, info, failureDetail);
-        if (isSuccessed) {
-          this.connection.setHostSpec(candidateHost.hostSpec);
-          return;
+    @Override
+    public void openORConnectionImpl(HostSpec[] hostSpecs, ORBaseConnection connection,
+                                     Properties info) throws SQLException {
+        this.connection = connection;
+        hostSpecs = ScanRedirectResolver.resolve(hostSpecs, info);
+        Iterator<ClusterSpec> cluster = GlobalClusterStatusTracker.getClusterFromHostSpecs(hostSpecs, info);
+        while (cluster.hasNext()) {
+            HostSpec[] currentSpecs = cluster.next().getHostSpecs();
+            if (tryConnectHosts(currentSpecs, info)) {
+              return;
+            }
         }
-        if (!hostIter.hasNext()) {
-          throw new SQLException("Connection refused, all hosts failed to connect." + failureDetail.toString());
-        }
-      }
     }
-  }
 
-  private boolean createConnection(CandidateHost candidateHost, Properties info, StringBuilder failureDetail) {
+    private boolean tryConnectHosts(HostSpec[] currentSpecs, Properties info) throws SQLException {
+        HostChooser hostChooser = HostChooserFactory.createHostChooser(currentSpecs, HostRequirement.any, info);
+        Iterator<CandidateHost> hostIter = hostChooser.iterator();
+        StringBuilder failureDetail = new StringBuilder();
+        boolean isAnySkippedByCms = false;
+        boolean isAnyAttempted = false;
+        while (hostIter.hasNext()) {
+            CandidateHost candidateHost = hostIter.next();
+            boolean isSkipped = shouldSkipCmsUnavailableHost(candidateHost, info, failureDetail);
+            if (isSkipped) {
+                isAnySkippedByCms = true;
+            } else {
+                isAnyAttempted = true;
+                if (createConnection(candidateHost, info, failureDetail)) {
+                    this.connection.setHostSpec(candidateHost.hostSpec);
+                    return true;
+                }
+            }
+        }
+
+        if (isAnySkippedByCms && !isAnyAttempted) {
+            hostIter = hostChooser.iterator();
+            while (hostIter.hasNext()) {
+                CandidateHost candidateHost = hostIter.next();
+                if (createConnection(candidateHost, info, failureDetail)) {
+                    this.connection.setHostSpec(candidateHost.hostSpec);
+                    return true;
+                }
+            }
+        }
+
+        throw new SQLException("Connection refused, all hosts failed to connect." + failureDetail.toString());
+    }
+
+    private boolean shouldSkipCmsUnavailableHost(CandidateHost candidateHost, Properties info,
+                                                 StringBuilder failureDetail) throws SQLException {
+        if (!PGProperty.ENABLE_CMS_PUSH.getBoolean(info)) {
+            return false;
+        }
+        HostSpec hostSpec = candidateHost.hostSpec;
+        if (ORCmsStatusTracker.isConnectable(hostSpec,
+                PGProperty.CMS_NEGATIVE_STATUS_EXPIRE_MILLIS.getInt(info))) {
+            return false;
+        }
+        LOGGER.warn("skip host " + hostSpec + " because CMS pushed unavailable status.");
+        failureDetail.append(" [host=").append(hostSpec)
+                .append(", skipped by CMS status=")
+                .append(ORCmsStatusTracker.getHostStatus(hostSpec))
+                .append(", cluster=").append(ORCmsStatusTracker.getClusterStatus())
+                .append(']');
+        return true;
+    }
+
+  private boolean createConnection(CandidateHost candidateHost, Properties info, StringBuilder failureDetail)
+      throws SQLException {
     HostSpec hostSpec = candidateHost.hostSpec;
     ORStream orStream = null;
     try {
@@ -250,7 +292,8 @@ public class ConnectionFactoryImpl extends ConnectionFactory {
         return false;
       }
     }
-    ORQueryExecutor queryExecutor = new ORQueryExecutorImpl(orStream, connection);
+    ORQueryExecutor queryExecutor = new ORQueryExecutorImpl(orStream, connection,
+            PGProperty.CMS_NEGATIVE_STATUS_EXPIRE_MILLIS.getInt(info));
     connection.setQueryExecutor(queryExecutor);
     LOGGER.debug("connect to host " + hostSpec + " success.");
     return true;

@@ -19,6 +19,7 @@ package org.postgresql.jdbc;
 
 import org.postgresql.core.ORBaseConnection;
 import org.postgresql.core.ORStream;
+import org.postgresql.cms.ORCmsNotifyHandler;
 import org.postgresql.ssl.ORStreamSSL;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.PSQLState;
@@ -173,7 +174,10 @@ public class ORConnectionHandler {
 
         byte[] shortByte2 = orStream.getInteger2Bytes(2);
         sendData.add(shortByte2);
-        sendData.add(shortByte);
+        String cmsPushValue = this.connection.getClientInfo("enableCmsPush");
+        boolean isEnableCmsPush = cmsPushValue == null || Boolean.parseBoolean(cmsPushValue);
+        byte[] cmsNotifyFlag = orStream.getInteger2Bytes(isEnableCmsPush ? 1 : 0);
+        sendData.add(cmsNotifyFlag);
         int readWriteSplit = 0;
         byte[] rwSplitByte = orStream.getInteger2Bytes(readWriteSplit);
         sendData.add(rwSplitByte);
@@ -369,12 +373,17 @@ public class ORConnectionHandler {
             packageHead.setExecResult((byte) orStream.receiveChar());
             packageHead.setFlags((short) orStream.receiveInteger2());
             packageHead.setVersion((byte) orStream.receiveChar());
-            packageHead.setVersion2((byte) orStream.receiveChar());
+            packageHead.setVersion1((byte) orStream.receiveChar());
             packageHead.setVersion2((byte) orStream.receiveChar());
             orStream.receiveChar();
             packageHead.setRequestCount(orStream.receiveInteger4());
-            hasResult = (packageHead.getFlags() & AGENT) != 0;
             int remainLen = packageHead.getSize() - PACKAGE_HEAD_SIZE;
+            if (ORCmsNotifyHandler.isCmsNotify(packageHead.getExecCmd())) {
+                ORCmsNotifyHandler.handle(orStream, remainLen);
+                hasResult = true;
+                continue;
+            }
+            hasResult = (packageHead.getFlags() & AGENT) != 0;
             int requestCount = orStream.getRequestCount();
             if (packageHead.getRequestCount() == requestCount && remainLen > 0) {
                 if (packageHead.getExecResult() != 0) {
@@ -382,6 +391,8 @@ public class ORConnectionHandler {
                 } else {
                     handleReponse(isLogin, remainLen);
                 }
+            } else if (remainLen > 0) {
+                orStream.receive(remainLen);
             }
         }
     }

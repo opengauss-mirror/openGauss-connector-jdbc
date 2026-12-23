@@ -26,6 +26,10 @@ import org.postgresql.core.ORField;
 import org.postgresql.core.ORDataType;
 import org.postgresql.core.OutParams;
 import org.postgresql.jdbc.ORCursorResultSet;
+import org.postgresql.cms.ORCmsNotifyHandler;
+import org.postgresql.cms.ORCmsPushMonitor;
+import org.postgresql.cms.ORCmsStatusTracker;
+import org.postgresql.util.HostSpec;
 import org.postgresql.util.ORPackageHead;
 import org.postgresql.util.PSQLState;
 import org.postgresql.util.PSQLException;
@@ -75,17 +79,20 @@ public class ORQueryExecutorImpl implements ORQueryExecutor {
     private ORBaseConnection connection;
     private ORPackageHead packageHead;
     private boolean isClosed = false;
+    private long cmsNegativeStatusExpireMs;
 
     /**
      * query executor constructor
      *
      * @param orStream  orStream
      * @param connection connection
+     * @param cmsNegativeStatusExpireMs Maximum cache duration for CMS notifications
      * @throws IOException if an I/O error occurs
      */
-    public ORQueryExecutorImpl(ORStream orStream, ORBaseConnection connection) {
+    public ORQueryExecutorImpl(ORStream orStream, ORBaseConnection connection, long cmsNegativeStatusExpireMs) {
         this.orStream = orStream;
         this.connection = connection;
+        this.cmsNegativeStatusExpireMs = cmsNegativeStatusExpireMs;
         this.packageHead = orStream.getPackageHead();
     }
 
@@ -216,6 +223,7 @@ public class ORQueryExecutorImpl implements ORQueryExecutor {
         if (isClosed) {
             return;
         }
+        ORCmsPushMonitor.unregister(this);
         orStream.getLock().lock();
         try {
             packageHead.init(orStream.getServerVersion());
@@ -505,27 +513,109 @@ public class ORQueryExecutorImpl implements ORQueryExecutor {
 
     private void processResults(ORCachedQuery cachedQuery) throws SQLException, IOException {
         while (true) {
-            packageHead.setSize(orStream.receiveInteger4());
-            packageHead.setExecCmd((byte) orStream.receiveChar());
-            packageHead.setExecResult((byte) orStream.receiveChar());
-            packageHead.setFlags((short) orStream.receiveInteger2());
-            packageHead.setVersion((byte) orStream.receiveChar());
-            packageHead.setVersion1((byte) orStream.receiveChar());
-            packageHead.setVersion2((byte) orStream.receiveChar());
-            orStream.receiveChar();
-            packageHead.setRequestCount(orStream.receiveInteger4());
+            readNextPackageHead();
             int remainLen = packageHead.getSize() - PACKAGE_HEAD_SIZE;
             int requestCount = orStream.getRequestCount();
+            long readStart = orStream.getReadByteCount();
             if ((packageHead.getFlags() & CURSOR_FLAG) != 0) {
                 sendCursorRequest(cachedQuery);
             } else if (packageHead.getRequestCount() == requestCount && remainLen > 0) {
                 getResult(cachedQuery, remainLen);
             }
 
-            orStream.receive(orStream.getRemainingBufLen());
+            skipRemainingBuffer(remainLen, readStart);
             if ((packageHead.getFlags() & CURSOR_FLAG) == 0) {
                 break;
             }
+        }
+    }
+
+    private void readPackageHead() throws IOException {
+        packageHead.setSize(orStream.receiveInteger4());
+        packageHead.setExecCmd((byte) orStream.receiveChar());
+        packageHead.setExecResult((byte) orStream.receiveChar());
+        packageHead.setFlags((short) orStream.receiveInteger2());
+        packageHead.setVersion((byte) orStream.receiveChar());
+        packageHead.setVersion1((byte) orStream.receiveChar());
+        packageHead.setVersion2((byte) orStream.receiveChar());
+        orStream.receiveChar();
+        packageHead.setRequestCount(orStream.receiveInteger4());
+    }
+
+    private void readNextPackageHead() throws IOException {
+        while (true) {
+            readPackageHead();
+            int remainLen = packageHead.getSize() - PACKAGE_HEAD_SIZE;
+            if (ORCmsNotifyHandler.isCmsNotify(packageHead.getExecCmd())) {
+                ORCmsNotifyHandler.handle(orStream, remainLen);
+                continue;
+            }
+            return;
+        }
+    }
+
+    private void skipRemainingBuffer(int remainLen, long readStart) throws IOException {
+        int consumed = (int) (orStream.getReadByteCount() - readStart);
+        int remain = remainLen - consumed;
+        if (remain > 0) {
+            orStream.receive(remain);
+        }
+    }
+
+    @Override
+    public void drainCmsNotifications() {
+        if (isClosed) {
+            return;
+        }
+        if (!orStream.getLock().tryLock()) {
+            return;
+        }
+        try {
+            drainIdleCmsPackets();
+            closeIfHostUnavailable();
+        } catch (IOException e) {
+            LOGGER.warn("drain CMS notify failed: " + e.getMessage());
+        } finally {
+            if (orStream.getLock().isHeldByCurrentThread()) {
+                orStream.getLock().unlock();
+            }
+        }
+    }
+
+    private void drainIdleCmsPackets() throws IOException {
+        while (!isClosed && orStream.available() >= PACKAGE_HEAD_SIZE) {
+            orStream.peekPackageHead();
+            int packageSize = packageHead.getSize();
+            if (orStream.available() < packageSize) {
+                return;
+            }
+            readPackageHead();
+            int remainLen = packageSize - PACKAGE_HEAD_SIZE;
+            if (ORCmsNotifyHandler.isCmsNotify(packageHead.getExecCmd())) {
+                ORCmsNotifyHandler.handle(orStream, remainLen);
+            } else {
+                if (remainLen > 0) {
+                    orStream.receive(remainLen);
+                }
+                return;
+            }
+        }
+    }
+
+    private void closeIfHostUnavailable() {
+        HostSpec hostSpec = connection.getHostSpec();
+        if (hostSpec == null) {
+            return;
+        }
+        if (ORCmsStatusTracker.isConnectable(hostSpec, cmsNegativeStatusExpireMs)) {
+            return;
+        }
+        LOGGER.warn("CMS marked current host unavailable, closing connection: " + hostSpec);
+        close();
+        try {
+            orStream.close();
+        } catch (IOException e) {
+            LOGGER.trace("Failed to close stream: " + e.getMessage(), e);
         }
     }
 

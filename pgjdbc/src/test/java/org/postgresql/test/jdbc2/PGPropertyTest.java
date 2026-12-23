@@ -182,6 +182,8 @@ public class PGPropertyTest {
     excluded.add("atfSslcert");
     excluded.add("useSSL");
     excluded.add("verifyCert");
+    excluded.add("enableCmsPush");
+    excluded.add("cmsNegativeStatusExpireMillis");
 
     // index PropertyDescriptors by name
     Map<String, PropertyDescriptor> propertyDescriptors =

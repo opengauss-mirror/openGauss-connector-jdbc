@@ -766,7 +766,25 @@ public enum PGProperty {
     /**
      * whether to verify server certificate
      */
-    VERIFY_CERT("verifyCert", "false", "whether to verify server certificate", false)
+    VERIFY_CERT("verifyCert", "false", "whether to verify server certificate", false),
+
+    /**
+     * Enable CMS cluster-status push on jdbc:oGRAC:// connections. When true, the client
+     * consumes unsolicited CMS notify packets immediately and skips hosts that CMS has
+     * marked down, in maintenance, or offline, without waiting for a client probe.
+     */
+    ENABLE_CMS_PUSH("enableCmsPush", "true",
+            "Enable CMS cluster-status push for jdbc:oGRAC:// so the client applies server-pushed "
+                    + "node/instance/service/cluster status immediately instead of probing."),
+
+    /**
+     * How long, in milliseconds, a CMS-pushed non-ONLINE status is honoured before it expires
+     * and the host/cluster is treated as connectable again. This is the safety net that lets a
+     * jdbc:oGRAC:// client recover when no connection is left to receive the server's CLUSTER
+     * ONLINE notification.
+     */
+    CMS_NEGATIVE_STATUS_EXPIRE_MILLIS("cmsNegativeStatusExpireMillis", "30000",
+            "How long (ms) a CMS-pushed non-ONLINE status is honoured before expiring.")
   ;
 
   private String _name;

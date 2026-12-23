@@ -18,10 +18,12 @@
 package org.postgresql.jdbc;
 
 import org.postgresql.Driver;
+import org.postgresql.PGProperty;
 import org.postgresql.core.ORBaseConnection;
 import org.postgresql.core.ORQueryExecutor;
 import org.postgresql.core.ConnectionFactory;
 import org.postgresql.core.ORStream;
+import org.postgresql.cms.ORCmsPushMonitor;
 import org.postgresql.core.types.PGBlob;
 import org.postgresql.core.types.PGClob;
 import org.postgresql.core.ORCachedQuery;
@@ -113,6 +115,9 @@ public class ORConnection implements ORBaseConnection {
         this.isOnlySSL = Boolean.valueOf(info.getProperty("onlySSL", "false"));
         ConnectionFactory.openORConnection(hostsInfo, this, info);
         timestampUtils = new TimestampUtils(true, null);
+        if (PGProperty.ENABLE_CMS_PUSH.getBoolean(info) && queryExecutor != null) {
+            ORCmsPushMonitor.register(queryExecutor);
+        }
     }
 
     @Override
@@ -206,6 +211,7 @@ public class ORConnection implements ORBaseConnection {
     public void close() {
         try {
             if (queryExecutor != null) {
+                ORCmsPushMonitor.unregister(queryExecutor);
                 queryExecutor.close();
             }
         } finally {
