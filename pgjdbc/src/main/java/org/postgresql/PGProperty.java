@@ -583,15 +583,18 @@ public enum PGProperty {
     ENABLE_SCAN_REDIRECT("enableScanRedirect", "false",
         "Enable SCAN listener redirect (GET/REDIRECT) before DB protocol handshake. "
         + "Default false: keep original connect path (no GET probe). "
-        + "Set true for SCAN name -> SCAN VIP -> REDIRECT Node VIP. "
+        + "Accepted values (case-insensitive, trimmed): true/on/1/yes or false/off/0/no; "
+        + "unknown values fall back to false (align ODBC/ogconn). "
+        + "Set true/on for SCAN name -> SCAN VIP -> REDIRECT Node VIP. "
         + "When enabled, probe always uses service name ogdb.",
-        false, "true", "false"),
+        false, "true", "false", "on", "off", "1", "0", "yes", "no"),
 
     /**
      * Timeout in milliseconds for SCAN redirect probe.
      */
     SCAN_REDIRECT_TIMEOUT_MS("scanRedirectTimeoutMs", "2000",
-        "Timeout in milliseconds for SCAN redirect TCP probe."),
+        "Timeout in milliseconds for SCAN redirect TCP probe. "
+        + "Must be an integer in (0, 600000]. Invalid values fail connection."),
 
     /**
      * Write data source address.

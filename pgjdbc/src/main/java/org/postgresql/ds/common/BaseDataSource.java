@@ -19,6 +19,7 @@
 package org.postgresql.ds.common;
 
 import org.postgresql.PGProperty;
+import org.postgresql.core.ScanRedirectResolver;
 import org.postgresql.jdbc.AutoSave;
 import org.postgresql.jdbc.PreferQueryMode;
 import org.postgresql.util.ExpressionProperties;
@@ -848,37 +849,49 @@ public abstract class BaseDataSource implements CommonDataSource, Referenceable 
     return PGProperty.LOAD_BALANCE_HOSTS.isPresent(properties);
   }
 
-  /**
-   * @param enableScanRedirect enable SCAN listener redirect before DB handshake
-   * @see PGProperty#ENABLE_SCAN_REDIRECT
-   */
-  public void setEnableScanRedirect(boolean enableScanRedirect) {
-    PGProperty.ENABLE_SCAN_REDIRECT.set(properties, enableScanRedirect);
-  }
+    /**
+     * Enable or disable SCAN listener redirect before the database handshake.
+     *
+     * @param enableScanRedirect enable SCAN listener redirect before DB handshake
+     * @see PGProperty#ENABLE_SCAN_REDIRECT
+     */
+    public void setEnableScanRedirect(boolean enableScanRedirect) {
+        PGProperty.ENABLE_SCAN_REDIRECT.set(properties, enableScanRedirect);
+    }
 
-  /**
-   * @return whether SCAN listener redirect is enabled
-   * @see PGProperty#ENABLE_SCAN_REDIRECT
-   */
-  public boolean getEnableScanRedirect() {
-    return PGProperty.ENABLE_SCAN_REDIRECT.getBoolean(properties);
-  }
+    /**
+     * Return whether SCAN listener redirect is enabled before the database handshake.
+     *
+     * @return whether SCAN listener redirect is enabled
+     * @see PGProperty#ENABLE_SCAN_REDIRECT
+     */
+    public boolean getEnableScanRedirect() {
+        return ScanRedirectResolver.isScanRedirectEnabled(properties);
+    }
 
-  /**
-   * @param scanRedirectTimeoutMs timeout in milliseconds for SCAN redirect probe
-   * @see PGProperty#SCAN_REDIRECT_TIMEOUT_MS
-   */
-  public void setScanRedirectTimeoutMs(int scanRedirectTimeoutMs) {
-    PGProperty.SCAN_REDIRECT_TIMEOUT_MS.set(properties, scanRedirectTimeoutMs);
-  }
+    /**
+     * Set the timeout in milliseconds for the SCAN redirect probe.
+     *
+     * @param scanRedirectTimeoutMs timeout in milliseconds for SCAN redirect probe
+     * @see PGProperty#SCAN_REDIRECT_TIMEOUT_MS
+     */
+    public void setScanRedirectTimeoutMs(int scanRedirectTimeoutMs) {
+        PGProperty.SCAN_REDIRECT_TIMEOUT_MS.set(properties, scanRedirectTimeoutMs);
+    }
 
-  /**
-   * @return timeout in milliseconds for SCAN redirect probe
-   * @see PGProperty#SCAN_REDIRECT_TIMEOUT_MS
-   */
-  public int getScanRedirectTimeoutMs() {
-    return PGProperty.SCAN_REDIRECT_TIMEOUT_MS.getIntNoCheck(properties);
-  }
+    /**
+     * Return the timeout in milliseconds for the SCAN redirect probe.
+     *
+     * @return timeout in milliseconds for SCAN redirect probe
+     * @see PGProperty#SCAN_REDIRECT_TIMEOUT_MS
+     */
+    public int getScanRedirectTimeoutMs() {
+        try {
+            return ScanRedirectResolver.getScanRedirectTimeoutMs(properties);
+        } catch (SQLException e) {
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
+    }
 
   /**
    * @param hostRecheckSeconds host recheck seconds
