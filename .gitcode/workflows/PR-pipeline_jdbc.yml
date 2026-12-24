@@ -28,6 +28,7 @@ permissions:
 env:
   JDBC_REPO_URL: https://gitcode.com/opengauss/openGauss-connector-jdbc.git
   WORKSPACE_ROOT: /var/jenkins_home/workspace
+  PR_ID: ${{ atomgit.event.pull_request.number || atomgit.event.pull_request.iid || '' }}
 
 jobs:
   prepare:
@@ -44,6 +45,28 @@ jobs:
           token: ${{ secrets.PR_LABEL_TOKEN }}
           apply_label: 'true'
           run_url: https://gitcode.com/opengauss/openGauss-connector-jdbc/actions/runs/${{ atomgit.workflow_run_id }}
+
+  # 参照 openGauss-server .gitcode/workflows/PR-pipeline_server.yml 的 pre_commit：
+  # 对 PR 头提交执行 pre-commit，失败即 job 失败，post 阶段自动打 ci-pipeline-failed。
+  # push、workflow_dispatch 事件没有 PR 号，跳过本 job（server 无 push 触发，故无需此判断）。
+  pre_commit:
+    name: pre-commit
+    needs: prepare
+    if: ${{ env.PR_ID != '' }}
+    timeout-minutes: 30
+    runs-on: [self-hosted, jdbc_arm]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-arm:pre-commit_arm_01
+    steps:
+      - name: Checkout
+        uses: checkout
+        with:
+          allow-unsafe-pr-checkout: true
+          ref: refs/merge-requests/${{ env.PR_ID }}/head
+          fetch-depth: 0
+      - name: Run pre-commit
+        id: precommit
+        uses: openlibing/pre-commit-action@v1.1.0
 
   jdbc_test:
     name: UT_compile
