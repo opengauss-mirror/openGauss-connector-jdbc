@@ -22,6 +22,7 @@ import org.postgresql.Driver;
 import org.postgresql.PGProperty;
 import org.postgresql.core.*;
 import org.postgresql.core.v3.QueryExecutorImpl;
+import org.postgresql.copy.CopyManager;
 import org.postgresql.quickautobalance.ConnectionManager;
 import org.postgresql.quickautobalance.LoadBalanceHeartBeating;
 import org.postgresql.util.GT;
@@ -32,6 +33,10 @@ import org.postgresql.util.LinkedListCache;
 import org.postgresql.log.Logger;
 import org.postgresql.log.Log;
 
+import java.io.ByteArrayInputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -317,9 +322,52 @@ public class PgStatement implements Statement, BaseStatement {
   }
 
   public boolean executeWithFlags(String sql, int flags) throws SQLException {
+    LoadDataParser.LoadDataSpec loadData = LoadDataParser.tryParse(sql);
+    if (loadData != null) {
+      return executeLoadData(loadData);
+    }
     return executeCachedSql(sql, flags, NO_RETURNING_COLUMNS);
   }
   
+  /**
+   * Executes a parsed {@code LOAD DATA} statement by translating it into an optional
+   * {@code TRUNCATE TABLE} followed by a {@code COPY ... FROM STDIN} driven through the COPY
+   * sub-protocol. This keeps the connection protocol stream in sync (no resultset is expected).
+   */
+  private boolean executeLoadData(LoadDataParser.LoadDataSpec spec) throws SQLException {
+    closeForNextExecution();
+
+    if (spec.isTruncate() || spec.isReplace()) {
+      executeCachedSql("TRUNCATE TABLE " + spec.getTableName(),
+          QueryExecutor.QUERY_NO_RESULTS, NO_RETURNING_COLUMNS);
+    }
+
+    String copySql = "COPY " + spec.getTableName() + " FROM STDIN LOAD IGNORE_EXTRA_DATA";
+    CopyManager copyManager = new CopyManager(connection);
+
+    InputStream data = null;
+    try {
+      if (spec.getInfile() == null) {
+        data = new ByteArrayInputStream(new byte[0]);
+      } else {
+        data = new FileInputStream(spec.getInfile());
+      }
+      copyManager.copyIn(copySql, data);
+    } catch (IOException e) {
+      throw new PSQLException(GT.tr("Failed to read data file for LOAD DATA: {0}",
+          spec.getInfile()), PSQLState.CONNECTION_FAILURE, e);
+    } finally {
+      if (data != null) {
+        try {
+          data.close();
+        } catch (IOException e) {
+          LOGGER.trace("Failed to close LOAD DATA input stream", e);
+        }
+      }
+    }
+    return false;
+  }
+
   private boolean executeCachedSql(String sql, int flags, String[] columnNames) throws SQLException {
     PreferQueryMode preferQueryMode = connection.getPreferQueryMode();
     // Simple statements should not replace ?, ? with $1, $2
