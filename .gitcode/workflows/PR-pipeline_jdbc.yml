@@ -25,7 +25,6 @@ permissions:
 env:
   JDBC_REPO_URL: https://gitcode.com/opengauss/openGauss-connector-jdbc.git
   WORKSPACE_ROOT: /var/jenkins_home/workspace
-  PR_ID: ${{ atomgit.event.pull_request.number || atomgit.event.pull_request.iid || '' }}
 
 jobs:
   prepare:
@@ -45,7 +44,7 @@ jobs:
 
   # 参照 openGauss-server .gitcode/workflows/PR-pipeline_server.yml 的 pre_commit：
   # 对 PR 头提交执行 pre-commit，失败即 job 失败，post 阶段自动打 ci-pipeline-failed。
-  # 仅 PR / /retest 事件有 PR 号；workflow_dispatch 手动触发无 PR 号，本 job 会失败。
+  # 仅 PR / /retest 事件有 PR 号；workflow_dispatch 手动触发无 PR 号时，通过 step 级 if 跳过本 job。
   pre_commit:
     name: pre-commit
     needs: prepare
@@ -55,12 +54,14 @@ jobs:
       image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-arm:pre-commit_arm_01
     steps:
       - name: Checkout
+        if: ${{ atomgit.event.pull_request.number != '' || atomgit.event.pull_request.iid != '' }}
         uses: checkout
         with:
           allow-unsafe-pr-checkout: true
-          ref: refs/merge-requests/${{ env.PR_ID }}/head
+          ref: refs/merge-requests/${{ atomgit.event.pull_request.number || atomgit.event.pull_request.iid }}/head
           fetch-depth: 0
       - name: Run pre-commit
+        if: ${{ atomgit.event.pull_request.number != '' || atomgit.event.pull_request.iid != '' }}
         id: precommit
         uses: openlibing/pre-commit-action@v1.1.0
 
