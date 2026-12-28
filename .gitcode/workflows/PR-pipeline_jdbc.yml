@@ -67,7 +67,7 @@ jobs:
 
   jdbc_test:
     name: UT_compile
-    needs: prepare
+    needs: [prepare, pre_commit]
     runs-on: [self-hosted, jdbc_arm]
     timeout-minutes: 120
     steps:
