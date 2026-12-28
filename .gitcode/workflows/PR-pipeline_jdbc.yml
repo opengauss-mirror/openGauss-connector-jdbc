@@ -42,16 +42,14 @@ jobs:
           apply_label: 'true'
           run_url: https://gitcode.com/opengauss/openGauss-connector-jdbc/actions/runs/${{ atomgit.workflow_run_id }}
 
-  # 参照 openGauss-server .gitcode/workflows/PR-pipeline_server.yml 的 pre_commit：
-  # 对 PR 头提交执行 pre-commit，失败即 job 失败，post 阶段自动打 ci-pipeline-failed。
-  # 仅 PR / /retest 事件有 PR 号；workflow_dispatch 手动触发无 PR 号时，通过 step 级 if 跳过本 job。
   pre_commit:
     name: pre-commit
-    needs: prepare
+    needs: [prepare, detect]
+    if: ${{ jobs.detect.outputs.need_compile == 'yes' }}
     timeout-minutes: 30
     runs-on: [self-hosted, jdbc_arm]
     container:
-      image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-arm:pre-commit_arm_01
+      image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:pre-commit_x86_01
     steps:
       - name: Checkout
         if: ${{ atomgit.event.pull_request.number != '' || atomgit.event.pull_request.iid != '' }}
@@ -65,9 +63,32 @@ jobs:
         id: precommit
         uses: openlibing/pre-commit-action@v1.1.0
 
+  detect:
+    name: Detect file changes
+    needs: prepare
+    runs-on: [self-hosted, jdbc_arm]
+    timeout-minutes: 10
+    outputs:
+      need_compile: ${{ steps.detect.outputs.need_compile }}
+    steps:
+      - name: Detect whether compile is needed
+        id: detect
+        env:
+          GITCODE_PR_IID: ${{ atomgit.event.pull_request.number }}
+          PR_TARGET_BRANCH: ${{ atomgit.base_ref || atomgit.event.pull_request.base.ref || atomgit.event.pull_request.target_branch }}
+          PR_LABEL_TOKEN: ${{ secrets.PR_LABEL_TOKEN }}
+        run: |
+          set -eu
+          umask 077
+          src="$(mktemp -d)"
+          trap 'rm -rf "${src}"' EXIT
+          timeout 300 git clone --depth=1 --branch master "https://gitcode.com/opengauss/openGauss-connector-jdbc.git" "${src}"
+          bash "${src}/.gitcode/scripts/detect_need_compile.sh"
+
   jdbc_test:
     name: UT_compile
-    needs: [prepare, pre_commit]
+    needs: [prepare, pre_commit, detect]
+    if: ${{ jobs.detect.outputs.need_compile == 'yes' }}
     runs-on: [self-hosted, jdbc_arm]
     timeout-minutes: 120
     steps:
@@ -123,6 +144,6 @@ post:
         - name: Set result label
           uses: openlibing/pr-label-action@v1.0.0
           with:
-            add_labels: ${{ pipeline.upstream_status == 'COMPLETED' && 'ci-pipeline-success' || 'ci-pipeline-failed' }}
+            add_labels: ${{ pipeline.upstream_status == 'COMPLETED' && 'ci-pipeline-success' || jobs.detect.outputs.need_compile == 'no' && 'ci-pipeline-success' || 'ci-pipeline-failed' }}
             remove_labels: ci-pipeline-running
             token: ${{secrets.PR_LABEL_TOKEN}}
