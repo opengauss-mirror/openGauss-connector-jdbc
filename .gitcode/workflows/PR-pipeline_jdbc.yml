@@ -42,27 +42,6 @@ jobs:
           apply_label: 'true'
           run_url: https://gitcode.com/opengauss/openGauss-connector-jdbc/actions/runs/${{ atomgit.workflow_run_id }}
 
-#  pre_commit:
-#    name: pre-commit
-#    needs: [prepare, detect]
-#    if: ${{ jobs.detect.outputs.need_compile == 'yes' }}
-#    timeout-minutes: 30
-#    runs-on: [self-hosted, jdbc_arm]
-#    container:
-#      image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-arm:pre-commit_java_arm_01
-#    steps:
-#      - name: Checkout
-#        if: ${{ atomgit.event.pull_request.number != '' || atomgit.event.pull_request.iid != '' }}
-#        uses: checkout
-#        with:
-#          allow-unsafe-pr-checkout: true
-#          ref: refs/merge-requests/${{ atomgit.event.pull_request.number || atomgit.event.pull_request.iid }}/head
-#          fetch-depth: 0
-#      - name: Run pre-commit
-#        if: ${{ atomgit.event.pull_request.number != '' || atomgit.event.pull_request.iid != '' }}
-#        id: precommit
-#        uses: openlibing/pre-commit-action@v1.2.0
-
   detect:
     name: Detect file changes
     needs: prepare
@@ -87,7 +66,7 @@ jobs:
 
   jdbc_test:
     name: UT_compile
-    needs: [prepare, pre_commit, detect]
+    needs: [prepare, detect]
     if: ${{ jobs.detect.outputs.need_compile == 'yes' }}
     runs-on: [self-hosted, jdbc_arm]
     timeout-minutes: 120
