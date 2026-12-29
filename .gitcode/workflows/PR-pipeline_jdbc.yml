@@ -61,7 +61,7 @@ jobs:
       - name: Run pre-commit
         if: ${{ atomgit.event.pull_request.number != '' || atomgit.event.pull_request.iid != '' }}
         id: precommit
-        uses: openlibing/pre-commit-action@v1.1.0
+        uses: openlibing/pre-commit-action@v1.2.0
 
   detect:
     name: Detect file changes
