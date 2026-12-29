@@ -19,6 +19,7 @@
 package org.postgresql.xa;
 
 import org.postgresql.core.BaseConnection;
+import org.postgresql.core.ORBaseConnection;
 import org.postgresql.ds.common.BaseDataSource;
 
 import java.sql.Connection;
@@ -57,6 +58,11 @@ public class PGXADataSource extends BaseDataSource implements XADataSource {
    */
   public XAConnection getXAConnection(String user, String password) throws SQLException {
     Connection con = super.getConnection(user, password);
+    // oGRAC connections are ORConnection (ORBaseConnection), not BaseConnection; route them to the
+    // oGRAC-specific XA connection to avoid a ClassCastException.
+    if (con instanceof ORBaseConnection) {
+      return new ORXAConnection((ORBaseConnection) con);
+    }
     return new PGXAConnection((BaseConnection) con);
   }
 
