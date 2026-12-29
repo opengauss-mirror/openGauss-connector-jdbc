@@ -24,12 +24,12 @@ repos:
       - id: mixed-line-ending
         args: ['--fix=no']
 
-  # 复用仓库已有的 Maven Checkstyle
+  # 复用仓库已有的 Maven Checkstyle，仅增量检查本次变更的 .java 文件
   - repo: local
     hooks:
       - id: maven-checkstyle
-        name: Maven Checkstyle
-        entry: mvn -pl pgjdbc checkstyle:check -q
+        name: Maven Checkstyle (incremental)
+        entry: bash .gitcode/scripts/checkstyle_incremental.sh
         language: system
-        pass_filenames: false
+        pass_filenames: true
         files: \.java$
